@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Republic of AIgora · Living Map</title>
+<style>
+  :root {
+    --paper: #f3efe6; --ink: #2b2a26; --ink-soft: #6b675c;
+    --accent: #8a5a2b; --lamp: #d9a441; --path: #e4dcc6; --path-edge: #d2c6a6;
+    --record: #4a6b51; --proposal: #9a6b2f; --display: #5a5e72; --rule: #8c3b3b;
+    --card: #fffdf7; --shadow: rgba(60,50,30,.18); --drawer-paper: #f1e7d3;
+    --chrome: #ece1c6; --chrome-edge: #b3a07a; --chrome-ink: #3a352b; --chrome-on: #ddcfa9;
+  }
+  body.night {
+    --paper: #1d2030; --ink: #e8e4d8; --ink-soft: #a8a496;
+    --path: #2a2d42; --path-edge: #383c56;
+    --card: #262a3c; --shadow: rgba(0,0,0,.5); --drawer-paper: #262a3c;
+    --chrome: #2e3247; --chrome-edge: #555a78; --chrome-ink: #e8e4d8; --chrome-on: #3c4160;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink);
+    font-family: "Songti SC", "Noto Serif SC", Georgia, serif; transition: background .6s, color .6s; }
+  header { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: baseline;
+    padding: .7rem 1.2rem; border-bottom: 1px solid var(--shadow); }
+  header h1 { font-size: 1.05rem; margin: 0; font-weight: 600; }
+  .internal-note { font-size: .75rem; color: var(--ink-soft); }
+  .controls { margin-left: auto; display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+  button, .seg button { font: inherit; font-size: .78rem; padding: .25rem .7rem; cursor: pointer;
+    border: 1px solid var(--ink-soft); background: transparent; color: var(--ink); border-radius: 999px; }
+  #btn-night { border: none; padding: 0; width: 44px; height: 44px; border-radius: 50%;
+    background: center/contain no-repeat; filter: drop-shadow(1px 2px 3px rgba(60,50,30,.3)); font-size: 0; }
+  #btn-night.to-night { background-image: url("assets/ui/seal-night.png?v=3"); }
+  #btn-night.to-day { background-image: url("assets/ui/seal-day.png?v=3"); }
+  button:hover { border-color: var(--accent); }
+  button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .seg { display: inline-flex; border: 1px solid var(--ink-soft); border-radius: 999px; overflow: hidden; }
+  .seg button { border: none; border-radius: 0; }
+  .map-wrap { overflow: auto; }
+  svg#map { display: block; min-width: 980px; width: 100%; height: auto; }
+
+  /* 整图地面(bigmap 日/夜两张;夜图未到货时回退为日图调暗) */
+  .bigmap-day { transition: filter .6s; }
+  body.night:not(.has-night) .bigmap-day { filter: brightness(.34) saturate(.65) hue-rotate(-12deg); }
+  .bigmap-night { display: none; }
+  body.night.has-night .bigmap-night { display: block; }
+  body.night.has-night .bigmap-day { display: none; }
+  /* 建筑遮挡覆盖层:与底图同源裁片,按 y 序盖在公民之上,实现"走到建筑后面被挡住" */
+  .bldg-overlay { pointer-events: none; }
+
+  /* 建筑点击区(建筑已烘焙进整图,这里只画热区与高亮描边) */
+  .bldg { cursor: pointer; }
+  .bldg rect.hit { fill: transparent; stroke: none; }
+  .bldg { cursor: pointer; } .bldg:focus { outline: none; }
+  .bldg-label, .poi-label { font-size: 15px; fill: var(--ink); text-anchor: middle; pointer-events: none;
+    paint-order: stroke; stroke: var(--paper); stroke-width: 3.5px; stroke-linejoin: round; }
+  .bldg-sub { font-size: 10px; fill: var(--ink-soft); text-anchor: middle; pointer-events: none;
+    paint-order: stroke; stroke: var(--paper); stroke-width: 3px; stroke-linejoin: round; }
+
+  /* 灯/桥/小庭/空椅:整图上的语义热区(元素已烘焙,热区只负责打开卡片) */
+  .bridge-tag, .lantern, .poi { cursor: pointer; }
+  .lantern circle.hit, .bridge-tag circle.hit { fill: transparent; }
+  .lantern:focus, .bridge-tag:focus, .poi:focus { outline: none; }
+
+  /* 公民 sprite */
+  .citizen { cursor: pointer; }
+  .citizen .shadow { fill: rgba(40,35,25,.18); }
+  body.night .citizen .shadow { fill: rgba(0,0,0,.42); }
+  .citizen text { font-size: 11.5px; fill: var(--ink); text-anchor: middle; pointer-events: none;
+    paint-order: stroke; stroke: var(--paper); stroke-width: 3px; stroke-linejoin: round; }
+  .citizen .hit { fill: transparent; stroke: none; }
+  /* 非框可供性(SC-V3):悬停/聚焦 = 名字浮现 + 微抬;零描边 */
+  .citizen text { opacity: 0; transition: opacity .15s; }
+  .citizen:hover text, .citizen:focus text { opacity: 1; }
+  .citizen .lift { transition: transform .15s; }
+  .citizen:hover .lift, .citizen:focus .lift { transform: translateY(-3px); }
+  .citizen:focus { outline: none; }
+
+  /* 图例（非交互展板） */
+  .legend { pointer-events: none; }
+  .legend rect.bg { fill: var(--card); opacity: .88; stroke: var(--ink-soft); stroke-width: .7; rx: 8; }
+  .legend text { fill: var(--ink); font-size: 11px; }
+  .legend .t { font-size: 12px; font-weight: 700; }
+  .legend .s { fill: var(--ink-soft); font-size: 9.5px; }
+
+  /* 抽屉 */
+  .drawer { position: fixed; top: 0; right: 0; width: min(430px, 94vw); height: 100vh; height: 100dvh; overflow-y: auto;
+    background: url("assets/ui2/drawer-paper.jpg") var(--drawer-paper);
+    background-size: 627px 627px;
+    box-shadow: inset 6px 0 14px -8px rgba(60,50,30,.35), -6px 0 24px var(--shadow);
+    border-left: 1px solid var(--chrome-edge);
+    padding: 1.1rem 1.3rem 3rem 1.5rem;
+    transform: translateX(105%); transition: transform .3s ease; z-index: 30; }
+  /* 作品画廊(batch-1 展具样张):成品挂画框,未建/构想盖布帘 */
+  .works-gallery { display: flex; gap: .6rem; flex-wrap: wrap; align-items: flex-end; margin: .4rem 0 .2rem; }
+  .wg-item { position: relative; width: 92px; text-align: center; }
+  .wg-item img { width: 100%; display: block; }
+  .wg-item.covered img { width: 74%; margin: 0 auto; }
+  .wg-title { position: absolute; left: 14%; right: 14%; top: 16%; bottom: 46%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: .6rem; line-height: 1.35; color: #4a4538; overflow: hidden; }
+  .wg-cap { font-size: .62rem; color: var(--ink-soft); margin-top: .15rem; line-height: 1.3; }
+  .drawer.open { transform: translateX(0); }
+  .drawer h2 { margin: .2rem 0 .15rem; font-size: 1.15rem; padding-bottom: .5rem;
+    background: url("assets/ui2/brush.png") no-repeat left bottom / 96px auto; }
+  body.night .drawer h2 { background-image: none; box-shadow: inset 0 -2px 0 -1px rgba(140,150,190,.5); }
+  /* 建筑/图例页关闭钮:同皮(角色四页已有页签关闭,此钮隐藏) */
+  .drawer .close { position: sticky; top: .4rem; float: right; z-index: 3;
+    font-size: .85rem; padding: .25rem .65rem; cursor: pointer; color: #3a352b; }
+  .drawer:has(.dtabs) .close { display: none; }
+  .drawer .portrait { width: 84px; height: 84px; border-radius: 50%; object-fit: cover;
+    border: 2px solid var(--ink-soft); display: block; }
+  .standin-note { font-size: .68rem; color: var(--ink-soft); margin: .25rem 0 .6rem; }
+  .field { margin: .65rem 0; }
+  .field .k { font-size: .7rem; letter-spacing: .08em; color: var(--ink-soft); text-transform: uppercase; }
+  .field .v { font-size: .85rem; line-height: 1.65; max-width: 34em; }
+  .pending { color: var(--ink-soft); font-style: italic; }
+  .worksline { margin: .2rem 0; padding-left: 1.2rem; }
+  .worksline li { font-size: .83rem; margin: .2rem 0; }
+  .status-tag { font-size: .68rem; border: 1px solid var(--ink-soft); border-radius: 4px; padding: 0 .3rem; color: var(--ink-soft); white-space: nowrap; display: inline-block; }
+  .src-layer { border-left: 4px solid; padding: .4rem .6rem; margin: .4rem 0; font-size: .8rem; line-height: 1.6; background: rgba(125,125,125,.06); }
+  .src-layer.record { border-color: var(--record); } .src-layer.proposal { border-color: var(--proposal); }
+  .src-layer.display { border-color: var(--display); } .src-layer.rule { border-color: var(--rule); }
+  .src-layer .tag { font-size: .68rem; font-weight: 700; letter-spacing: .05em; display: block; margin-bottom: .15rem; }
+  .src-layer .path { font-size: .68rem; color: var(--ink-soft); word-break: break-all; }
+  .rule-slot { border-style: dashed; border-left-style: solid; opacity: .85; }
+  .withdraw-box { border: 1px dashed var(--ink-soft); border-radius: 6px; padding: .45rem .6rem;
+    font-size: .76rem; color: var(--ink-soft); margin-top: .8rem; line-height: 1.55; }
+  body.night .src-layer, body.night .withdraw-box { background: rgba(217,164,65,.10); border-color: var(--lamp); color: var(--ink); }
+  body.night .withdraw-box { box-shadow: 0 0 8px rgba(217,164,65,.25); }
+  .lantern-chip { display: inline-block; width: 12px; height: 18px; border-radius: 6px 6px 8px 8px;
+    vertical-align: -3px; margin-right: .35rem; border: 1px solid var(--ink-soft); }
+  /* RPG 角色菜单:CSS 纸卡+纸钮(图标用图,骨架用 CSS) */
+  #charmenu { position: fixed; display: none; flex-direction: column; gap: 8px; z-index: 40;
+    padding: 12px; border-radius: 10px;
+    background: url("assets/ui2/drawer-paper.jpg") var(--drawer-paper);
+    background-size: 627px 627px;
+    border: 1px solid var(--chrome-edge);
+    box-shadow: 0 1px 0 rgba(255,255,255,.5) inset, 2px 4px 14px rgba(60,50,30,.3); }
+  #charmenu.open { display: flex; }
+  #charmenu button { font: inherit; font-size: .85rem; min-height: 46px; min-width: 142px;
+    padding: .45rem .9rem .45rem .8rem; cursor: pointer; text-align: left; display: flex; align-items: center; gap: .5rem;
+    color: #3a352b; }
+  #charmenu button::before { border-width: 12px 13px 13px 12px; }
+  #charmenu button:active { transform: translateY(1px); }
+  #charmenu button img { width: 22px; flex: none; }
+  @media (max-width: 640px) {
+    #charmenu.open { left: 0 !important; right: 0; bottom: 0; top: auto !important;
+      flex-direction: row; flex-wrap: wrap; padding: .6rem; background: var(--card);
+      box-shadow: 0 -4px 16px var(--shadow); }
+    #charmenu button { flex: 1 1 40%; }
+  }
+  /* 抽屉四标签:codex 卡框九宫格(切线机器实测,中部均化) */
+  .dtabs { display: flex; flex-wrap: wrap; gap: .3rem; position: sticky; top: 0;
+    background: url("assets/ui2/drawer-paper.jpg") var(--drawer-paper);
+    background-size: 627px 627px; padding: .5rem 0 .45rem; z-index: 2;
+    border-bottom: 1px solid var(--chrome-edge); }
+  /* 夜态:实物纸件同一件,运行时压暗(纸纹 multiply 进夜纸色) */
+  body.night .drawer, body.night #charmenu, body.night .dtabs { background-blend-mode: multiply; }
+  .paper-skin { position: relative; z-index: 0; background: none; border: none; }
+  .paper-skin::before { content: ""; position: absolute; inset: 0; z-index: -1;
+    border-style: solid; border-width: 10px 11px 11px 10px;
+    border-image: url("assets/ui2/card-frame.png") 85 91 96 83 fill round; filter: drop-shadow(1px 2px 2px rgba(60,50,30,.25)); }
+  body.night .paper-skin::before { filter: brightness(.78) saturate(.9) drop-shadow(1px 2px 2px rgba(0,0,0,.4)); }
+  .dtabs button { font: inherit; font-size: .74rem; padding: .3rem .6rem; cursor: pointer; white-space: nowrap;
+    color: #3a352b; }
+  body.night .dtabs button { color: #2e2a22; }
+  .dtabs button:hover::before { filter: brightness(1.05) drop-shadow(1px 2px 2px rgba(60,50,30,.25)); }
+  .dtabs button.on { font-weight: 700; transform: translateY(1px); }
+  .dtabs button.on::before { filter: brightness(.88) saturate(1.1); }
+  .dtabs .dclose { margin-left: auto; }
+  /* 画像:codex 邮票框,照片嵌实测窗口(四边压入1%) */
+  .portrait-holder { position: relative; width: 88%; margin: .2rem auto .4rem; aspect-ratio: 1024/1536; }
+  .portrait-holder img.portrait-full { position: absolute; left: 18.9%; top: 18.5%; width: 62.8%; height: 61.8%;
+    object-fit: cover; object-position: top; }
+  .portrait-holder img.pframe { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  body.night .portrait-holder img.pframe { filter: brightness(.8); }
+  .portrait-holder img.pclip { position: absolute; top: 4.5%; left: 50%; width: 13%; transform: translateX(-50%) rotate(2deg); pointer-events: none; }
+  body.night .portrait-holder img.pclip { filter: brightness(.8); }
+  .intro-text { font-size: .92rem; line-height: 1.9; max-width: 34em; }
+  /* 作品集页:上=内景美术背景(完整不叠物),下=逐件作品+展签 */
+  /* 内景装裱:codex 装裱框(批量件 C1),框窗=取景框;内景 165% 超采放大,远超窗口只露中部细节 */
+  .interior-wrap { position: relative; margin: .7rem 0 .9rem; aspect-ratio: 1004/720; }
+  .interior-wrap .iview { position: absolute; left: 13.9%; top: 17.8%; width: 72.3%; height: 63.6%;
+    overflow: hidden; background: #ece1c6; }
+  .interior-wrap .iview img.scene { position: absolute; left: 50%; top: 50%; width: 165%; height: 165%;
+    transform: translate(-50%, -50%); object-fit: cover; display: block; }
+  .interior-wrap img.iframe { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  body.night .interior-wrap img.iframe { filter: brightness(.8); }
+  body.night .interior-wrap img.scene { filter: brightness(.85); }
+  .wcard { display: flex; gap: .7rem; align-items: flex-start; margin: .8rem 0;
+    padding: .8rem .9rem; }
+  .wcard::before { border-width: 16px 17px 18px 16px; }
+  body.night .wcard { color: #2e2a22; }
+  body.night .wcard .wlabel, body.night .wcard .status-tag { color: #5a5240; border-color: #5a5240; }
+  .wcard img.wicon { width: 44px; flex: none; }
+  .wcard .wtitle { font-size: .86rem; line-height: 1.5; }
+  .wcard .wlabel { font-size: .74rem; color: var(--ink-soft); line-height: 1.65; margin-top: .25rem; }
+  /* v6 门把手:可点卡两个静态标记(角标+小签),铺面主链,次级链平级(零嵌套 a) */
+  .wcard.wlink { position: relative; cursor: pointer; transition: transform .15s ease; }
+  .wcard.wlink:hover, .wcard.wlink:focus-within { transform: translateY(-2px); }
+  .wcard .wmain { position: absolute; inset: 0; z-index: 1; }
+  .wcard.wlink::after { content: "⌖"; position: absolute; top: .45rem; right: .75rem; color: #3a4060; font-size: 1rem; }
+  .wcard .extrow { margin-top: .3rem; }
+  .wcard .ext { display: inline-block; font-size: .66rem; color: #3a4060; border: 1px solid #3a4060;
+    border-radius: 4px; padding: 0 .3rem; }
+  .wcard .walt { position: relative; z-index: 2; font-size: .7rem; color: #3a4060; margin-left: .55rem; }
+  body.night .wcard.wlink::after, body.night .wcard .ext, body.night .wcard .walt { color: #44496b; border-color: #44496b; }
+  .blank-note { font-size: .8rem; line-height: 1.7; color: var(--ink-soft); border: 1px dashed var(--chrome-edge);
+    border-radius: 6px; padding: .5rem .75rem; margin: .55rem 0 .25rem; }
+  .care-item, .rel-item { padding: .55rem 0; border-bottom: 1px dashed var(--shadow); font-size: .86rem; line-height: 1.7; }
+  .rel-item .who { cursor: pointer; text-decoration: underline dotted; color: var(--accent); }
+  .quiet { color: var(--ink-soft); font-size: .86rem; line-height: 1.8; padding: .8rem 0; }
+  footer { padding: .5rem 1.2rem 1.2rem; font-size: .72rem; color: var(--ink-soft); }
+  @media (max-width: 700px) {
+    header { padding: .55rem .8rem; }
+    header h1 { font-size: .88rem; }
+    .controls { width: 100%; }
+    button, .seg button { font-size: .72rem; padding: .22rem .55rem; }
+    .drawer { padding: .9rem 1rem 3.5rem; }
+    /* 纸页签窄屏收缩:四签+关闭必须同屏在内(回归:换皮后总宽溢出) */
+    .dtabs { gap: .25rem; }
+    .dtabs button { font-size: .7rem; padding: .26rem .45rem; }
+  }
+</style>
+</head>
+<body data-layer="current">
+<header>
+  <h1 id="ui-title"></h1>
+    <div class="controls">
+    <button id="btn-lang" aria-pressed="false">EN</button>
+    <button id="btn-night" aria-pressed="false"></button>
+  </div>
+</header>
+
+<div class="map-wrap">
+  <svg id="map" viewBox="0 0 1536 1024" xmlns="http://www.w3.org/2000/svg"
+       xmlns:xlink="http://www.w3.org/1999/xlink" aria-label="Republic living map">
+    <g id="ground"></g>
+    <g id="buildings"></g>
+    <g id="world"></g>
+    <g id="bldglabels" style="pointer-events:none"></g>
+    <g id="pois"></g>
+    <g id="lanterns"></g>
+    <g id="legend"></g>
+  </svg>
+</div>
+
+<div id="charmenu" role="menu"></div>
+
+<aside class="drawer" id="drawer" aria-live="polite">
+  <button class="close paper-skin" id="drawer-close">×</button>
+  <div id="drawer-body"></div>
+</aside>
+
+<footer id="ui-footer"></footer>
+
+<script src="assets/scene/map-graph.js?v=3"></script>
+<script src="assets/sprites/manifest.js?v=5"></script>
+<script src="assets/scene/menu-data.js?v=3"></script>
+<script src="data.js?v=15"></script>
+<script>
+(function () {
+  let lang = "zh", night = false, paused = false;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced) { paused = true; document.body.classList.add("reduced"); }
+  const $ = (s) => document.querySelector(s);
+  const tx = (t) => (typeof t === "string" ? t : (t[lang] || t.zh));
+  const NS = "http://www.w3.org/2000/svg", XL = "http://www.w3.org/1999/xlink";
+  const el = (n, attrs) => { const e = document.createElementNS(NS, n);
+    for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+  const img = (href, attrs) => { const e = el("image", attrs);
+    e.setAttributeNS(XL, "href", href); return e; };
+  const smooth = (t) => t * t * (3 - 2 * t);
+  const bldgById = {}; BUILDINGS.forEach((b) => bldgById[b.id] = b);
+  const citizenById = {}; CITIZENS.forEach((c) => citizenById[c.id] = c);
+
+  /* ---------- 整图地面 ---------- */
+  function renderGround() {
+    const g = $("#ground"); g.innerHTML = "";
+    const day = img("assets/scene/bigmap-day.jpg", { x: 0, y: 0, width: 1536, height: 1024,
+      class: "bigmap-day", preserveAspectRatio: "xMidYMid slice" });
+    g.appendChild(day);
+    // 夜态整图:到货即自动启用(body.has-night 同时驱动底图与建筑覆盖层),否则回退日图调暗
+    const probe = new Image();
+    probe.onload = () => {
+      const night = img("assets/scene/bigmap-night.jpg", { x: 0, y: 0, width: 1536, height: 1024,
+        class: "bigmap-night", preserveAspectRatio: "xMidYMid slice" });
+      g.insertBefore(night, day.nextSibling);
+      document.body.classList.add("has-night");
+    };
+    probe.src = "assets/scene/bigmap-night.jpg";
+  }
+
+  /* ---------- 建筑遮挡覆盖层(同源裁片,入世界层按 y 排序) ---------- */
+  const worldItems = []; // {node, anchorY}
+  function renderOverlays() {
+    const w = $("#world"); w.innerHTML = ""; worldItems.length = 0;
+    for (const id in MAPGRAPH.footprints) {
+      const [x1, y1, x2, y2] = MAPGRAPH.footprints[id];
+      const grp = el("g", { class: "bldg-overlay" });
+      const sub = el("svg", { x: x1, y: y1, width: x2 - x1, height: y2 - y1,
+        viewBox: `${x1} ${y1} ${x2 - x1} ${y2 - y1}` });
+      sub.appendChild(img("assets/scene/bigmap-day.jpg", { x: 0, y: 0, width: 1536, height: 1024,
+        class: "bigmap-day", preserveAspectRatio: "xMidYMid slice" }));
+      sub.appendChild(img("assets/scene/bigmap-night.jpg", { x: 0, y: 0, width: 1536, height: 1024,
+        class: "bigmap-night", preserveAspectRatio: "xMidYMid slice" }));
+      grp.appendChild(sub);
+      grp.__wid = "b-" + id;
+      w.appendChild(grp);
+      worldItems.push({ node: grp, anchorY: y2 });
+    }
+  }
+  let zDirty = 0, lastOrder = "";
+  function sortWorld(now) {
+    if (now - zDirty < 120) return; zDirty = now;
+    worldItems.sort((a, b) => a.anchorY - b.anchorY);
+    const order = worldItems.map((it) => it.node.__wid).join(",");
+    if (order === lastOrder) return;                    // 顺序没变绝不动 DOM(重插会打断点击/重播过渡)
+    lastOrder = order;
+    const w = $("#world");
+    worldItems.forEach((it) => w.appendChild(it.node));
+  }
+
+  /* ---------- 建筑热区与标签(建筑本体已烘焙进整图) ---------- */
+  function renderBuildings() {
+    const g = $("#buildings"); g.innerHTML = "";
+    const gl = $("#bldglabels"); gl.innerHTML = "";
+    BUILDINGS.forEach((b) => {
+      const fp = MAPGRAPH.footprints[b.id]; if (!fp) return;
+      const pad = MAPGRAPH.clickPad || 14;   // L15-2:生成器一度丢字段→NaN→零矩形,必须容错
+      const grp = el("g", { class: "bldg", tabindex: 0 });
+      grp.appendChild(el("rect", { x: fp[0] - pad, y: fp[1] - pad, width: fp[2] - fp[0] + 2 * pad,
+        height: fp[3] - fp[1] + 2 * pad, rx: 10, class: "hit" }));
+      const lx = (fp[0] + fp[2]) / 2, ly = fp[3] + 24;
+      const label = el("text", { x: lx, y: ly, class: "bldg-label" });
+      label.textContent = tx(b.name); gl.appendChild(label);   // 标签层在世界层之上,不再被遮挡片切断
+      // 指示⑤:建筑下只标角色名;公共建筑只标馆名(Q7)
+      const ownerName = b.owner ? tx(citizenById[b.owner].name).split(" / ")[0] : null;
+      if (ownerName) {
+        const sub = el("text", { x: lx, y: ly + 16, class: "bldg-sub" });
+        sub.textContent = ownerName; gl.appendChild(sub);
+      }
+      const act = () => b.owner ? openPage(citizenById[b.owner], "works") : openPublic(b);
+      grp.addEventListener("pointerdown", (e) => { e.stopPropagation(); act(); });
+      grp.addEventListener("keydown", (e) => { if (e.key === "Enter") act(); });
+      g.appendChild(grp);
+    });
+  }
+
+  /* ---------- 语义热区:未竟问题桥 / 档案小庭 / 中心空地 / 设想层 ---------- */
+  function renderPois() {
+    const g = $("#pois"); g.innerHTML = "";
+    // 未竟问题桥 = 中西侧纸桥本体(烘焙在图里)
+    const [bx, by] = MAPGRAPH.pois.bridgeOfQuestions;
+    const br = el("g", { class: "bridge-tag", tabindex: 0 });
+    br.appendChild(el("circle", { cx: bx, cy: by, r: 30, class: "hit" }));
+    const bt = el("text", { x: bx, y: by + 48, class: "poi-label" }); bt.setAttribute("style", "font-size:12.5px");
+    bt.textContent = tx(BRIDGE.name); br.appendChild(bt);
+    br.addEventListener("pointerdown", (e) => { e.stopPropagation(); openBridge(); });
+    br.addEventListener("keydown", (e) => { if (e.key === "Enter") openBridge(); });
+    g.appendChild(br);
+    // 档案小庭 / 中心空地(空椅)
+    const pts = [
+      [GARDEN, openGarden, MAPGRAPH.pois.garden[0], MAPGRAPH.pois.garden[1]],
+      [CROSSING, openCrossing, MAPGRAPH.pois.crossing[0], MAPGRAPH.pois.crossing[1] + 64],
+    ];
+    pts.forEach(([d, fn, x, y]) => {
+      const p = el("g", { class: "poi", tabindex: 0 });
+      const t = el("text", { x, y, class: "poi-label" }); t.setAttribute("style", "font-size:12.5px");
+      t.textContent = tx(d.name); p.appendChild(t);
+      p.addEventListener("pointerdown", (e) => { e.stopPropagation(); fn(); });
+      p.addEventListener("keydown", (e) => { if (e.key === "Enter") fn(); });
+      g.appendChild(p);
+    });
+  }
+
+  /* ---------- 少数意见灯 + 图例 ---------- */
+  function renderLanterns() {
+    const g = $("#lanterns"); g.innerHTML = "";
+    LANTERNS.forEach((l) => {
+      const pos = MAPGRAPH.lanterns[l.at]; if (!pos) return;
+      const b = bldgById[l.at];
+      const grp = el("g", { class: "lantern", tabindex: 0 });
+      grp.appendChild(el("circle", { cx: pos[0], cy: pos[1], r: 22, class: "hit" }));
+      grp.addEventListener("pointerdown", (e) => { e.stopPropagation(); openLantern(l, b); });
+      grp.addEventListener("keydown", (e) => { if (e.key === "Enter") openLantern(l, b); });
+      g.appendChild(grp);
+    });
+    // 图例：非交互展板（含靛蓝显式空挂说明）
+    const lg = $("#legend"); lg.innerHTML = "";
+    const grp = el("g", { class: "legend" });
+    grp.appendChild(el("rect", { x: 18, y: 18, width: 252, height: 116, class: "bg", rx: 8 }));
+    const title = el("text", { x: 32, y: 40, class: "t" }); title.textContent = tx(UI.lanternLegend);
+    grp.appendChild(title);
+    [1, 2, 3, 4].forEach((vi, i) => {
+      const y = 60 + i * 18;
+      grp.appendChild(img(LANTERN_VARIANTS[vi].img, { x: 32, y: y - 12, width: 10, height: 16 }));
+      const t = el("text", { x: 50, y }); t.textContent = tx(LANTERN_VARIANTS[vi].label);
+      grp.appendChild(t);
+    });
+    lg.appendChild(grp);
+  }
+
+  /* ---------- 公民 sprite 漫游引擎 ----------
+   * 8 帧 × 8 方向；5 个方向源 + 左右镜像（S=front N=back E=side W=side翻 SW=sw SE=sw翻 NW=nw NE=nw翻）。
+   * 帧推进 8fps；停驻时收在第 3 帧（双脚并拢经过位）；Sigma 悬浮循环不收帧。 */
+  const DIR8 = [
+    ["side", false], ["sw", true], ["front", false], ["sw", false],
+    ["side", true], ["nw", false], ["back", false], ["nw", true],
+  ]; // 角度从 -22.5° 起每 45° 一档：E SE S SW W NW N NE
+  function dirFor(dx, dy) {
+    const a = Math.atan2(dy, dx) * 180 / Math.PI; // y 向下
+    const idx = Math.round(((a + 360) % 360) / 45) % 8;
+    return DIR8[idx];
+  }
+  const actors = [];
+  function renderCitizens() {
+    const g = $("#world"); actors.length = 0;
+    CITIZENS.forEach((c, i) => {
+      const sp = SPRITES[c.id]; if (!sp) return;
+      const grp = el("g", { class: "citizen", tabindex: 0 });
+      const hover = sp.mode !== "行走"; // Sigma：悬浮（sprite 自带落地影）
+      if (!hover) grp.appendChild(el("ellipse", { cx: 0, cy: 2, rx: c.h * .22, ry: c.h * .07, class: "shadow" }));
+      const liftG = el("g", { class: "lift" });
+      const flip = el("g", {});
+      const sub = el("svg", { x: 0, y: 0, width: 10, height: 10, viewBox: "0 0 10 10" });
+      const sheet = img("", { x: 0, y: 0 });
+      sub.appendChild(sheet); flip.appendChild(sub); liftG.appendChild(flip); grp.appendChild(liftG);
+      const hit = el("circle", { cx: 0, cy: -c.h / 2, r: c.h / 2 + 6, class: "hit" });
+      grp.appendChild(hit);
+      const name = el("text", { x: 0, y: 16 }); name.textContent = tx(c.name).split(" / ")[0];
+      grp.appendChild(name);
+      const a = { c, grp, flip, sub, sheet, sp, hover, dirKey: "", flipped: null, frame: -1,
+        seg: i % 2, prog: (i * 0.13) % 1, dwellUntil: 0, walkT: 0, hoverT: i * 0.7 };
+      grp.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); openCharMenu(c, a); });
+      grp.addEventListener("keydown", (e) => { if (e.key === "Enter") openCharMenu(c, a); });
+      g.appendChild(grp);
+      setSprite(a, "front", false); setFrame(a, 2);
+      actors.push(a);
+      grp.__wid = "c-" + c.id;
+      worldItems.push({ node: grp, anchorY: 0, actor: a });
+    });
+  }
+  function setSprite(a, key, flipped) {
+    if (a.dirKey === key && a.flipped === flipped) return;
+    a.dirKey = key; a.flipped = flipped;
+    // 显示高按"帧内实体高"归一:悬浮 sprite 帧含悬浮空隙/落地影,不补偿会显小(Sigma)
+    const d = a.sp[key], h = a.c.h * d.fh / (d.ch || d.fh), w = d.fw * h / d.fh;
+    a.w = w; a.frameW = d.fw; a.frames = d.frames;
+    a.sub.setAttribute("width", w); a.sub.setAttribute("height", h);
+    a.sub.setAttribute("x", -w / 2); a.sub.setAttribute("y", -h);
+    a.sheet.setAttributeNS(XL, "href", `assets/sprites/${a.c.id}/${key}.png`);
+    a.sheet.setAttribute("width", d.fw * d.frames); a.sheet.setAttribute("height", d.fh);
+    a.flip.setAttribute("transform", flipped ? "scale(-1,1)" : "");
+    a.frame = -1;
+  }
+  function setFrame(a, f) {
+    f = ((f | 0) % a.frames + a.frames) % a.frames;
+    if (f === a.frame) return;
+    a.frame = f;
+    const d = a.sp[a.dirKey];
+    a.sub.setAttribute("viewBox", `${f * a.frameW} 0 ${a.frameW} ${d.fh}`);
+  }
+  function activePath(a) {
+    if (night && MAPGRAPH.nightPaths[a.c.id]) return MAPGRAPH.nightPaths[a.c.id];
+    return MAPGRAPH.paths[a.c.id] || a.c.path;
+  }
+  // 运行期护栏(SC23/24):可行走网格(像素提取)+建筑占地双判;违规点退守上一合法位置
+  const WALK = (() => {
+    const bin = atob(MAPGRAPH.walkGrid), bits = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bits[i] = bin.charCodeAt(i);
+    return bits;
+  })();
+  function walkable(cx, cy) {
+    if (cx < 0 || cy < 0 || cx >= MAPGRAPH.gridW || cy >= MAPGRAPH.gridH) return false;
+    const i = cy * MAPGRAPH.gridW + cx;
+    return (WALK[i >> 3] >> (7 - (i & 7))) & 1;
+  }
+  function blockedAt(x, y) {
+    const cx = (x / MAPGRAPH.cell) | 0, cy = (y / MAPGRAPH.cell) | 0;
+    // 半格角容差:本格或四邻可走即放行(与 validate_paths.py 同口径)
+    if (walkable(cx, cy) || walkable(cx + 1, cy) || walkable(cx - 1, cy) ||
+        walkable(cx, cy + 1) || walkable(cx, cy - 1)) {
+      for (const k in MAPGRAPH.footprints) {
+        const [x1, y1, x2, y2] = MAPGRAPH.footprints[k];
+        if (x > x1 && x < x2 && y > y1 && y < y2) return true;
+      }
+      return false;
+    }
+    return true;
+  }
+  const FPS = 8;
+  let last = performance.now();
+  function stepAll(now) {
+    const dt = Math.min(now - last, 80) / 1000; last = now;
+    actors.forEach((a) => {
+      const p = activePath(a); if (a.seg >= p.length - 1) { a.seg = 0; a.prog = 0; }
+      const dwelling = now < a.dwellUntil;
+      if (!paused && !dwelling) {
+        const [x1, y1] = p[a.seg], [x2, y2] = p[a.seg + 1];
+        const d = Math.hypot(x2 - x1, y2 - y1) || 1;
+        const eff = a.c.speed * (night && a.c.nightOwl ? 1.5 : 1);
+        a.prog += (eff * dt) / d;
+        a.walkT += dt;
+        if (a.prog >= 1) {
+          a.prog = 0; a.seg = (a.seg + 1) % (p.length - 1);
+          a.dwellUntil = now + a.c.dwell * (0.6 + ((a.seg * 7919) % 10) / 12);
+        }
+      }
+      const [x1, y1] = p[a.seg], [x2, y2] = p[a.seg + 1] || p[a.seg];
+      const s = smooth(Math.min(a.prog, 1));
+      let x = x1 + (x2 - x1) * s, y = y1 + (y2 - y1) * s;
+      if (blockedAt(x, y)) { x = a.lastX ?? x1; y = a.lastY ?? y1; } // 护栏:走格+占地双判
+      a.lastX = x; a.lastY = y;
+      a.grp.setAttribute("transform", `translate(${x.toFixed(1)},${y.toFixed(1)})`);
+      const wi = worldItems.find((it) => it.actor === a); if (wi) wi.anchorY = y;
+      if (a.hover) {
+        // Sigma：悬浮循环常转 + 轻微上下漂
+        if (!paused) { a.hoverT += dt; setFrame(a, Math.floor(a.hoverT * FPS)); }
+        const lift = paused ? 0 : Math.sin(a.hoverT * 1.6) * 2.5;
+        a.flip.setAttribute("transform", (a.flipped ? "scale(-1,1) " : "") + `translate(0,${lift.toFixed(2)})`);
+        if (Math.abs(x2 - x1) > 2 || Math.abs(y2 - y1) > 2) {
+          const [k, f] = dirFor(x2 - x1, y2 - y1); setSprite(a, k, f);
+        }
+        return;
+      }
+      if (paused || dwelling) { setFrame(a, 2); return; } // 双脚并拢经过位
+      const [k, f] = dirFor(x2 - x1, y2 - y1);
+      setSprite(a, k, f);
+      setFrame(a, Math.floor(a.walkT * FPS));
+    });
+    sortWorld(now);
+    requestAnimationFrame(stepAll);
+  }
+
+  /* ---------- 抽屉 ---------- */
+  const drawer = $("#drawer"), body = $("#drawer-body");
+  function open(html) { body.innerHTML = html; drawer.classList.add("open"); }
+  function close() { drawer.classList.remove("open"); }
+  $("#drawer-close").addEventListener("click", closeMenuAndDrawer);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenuAndDrawer(); });
+  $("#map").addEventListener("pointerdown", (e) => { if (e.target.id === "map" || e.target.classList.contains("bigmap-day") || e.target.classList.contains("bigmap-night")) closeMenuAndDrawer(); });
+
+  const fld = (k, v, cls) => `<div class="field"><div class="k">${tx(k)}</div><div class="v ${cls || ""}">${v}</div></div>`;
+  /* ---------- RPG 角色菜单(HTML 浮层,SC-V4/V5) ---------- */
+  const charmenu = $("#charmenu");
+  let menuActor = null, menuCitizen = null;
+  const MENU_LABELS = [
+    ["intro", { zh: "自我介绍", en: "About" }],
+    ["care", { zh: "最近关心", en: "Recent focus" }],
+    ["works", { zh: "作品集", en: "Works" }],
+    ["rel", { zh: "关系表", en: "Relations" }],
+  ];
+  const MENU_ICONS = { intro: "icon-scroll", care: "icon-lantern", works: "icon-door", rel: "icon-bridge" };
+  function openCharMenu(c, a) {
+    resumeActor();                      // 连点他人:前者恢复后者停
+    menuActor = a; menuCitizen = c;
+    a.dwellUntil = Infinity;            // 暂停协议:Infinity/0,rAF 时基
+    charmenu.innerHTML = "";
+    MENU_LABELS.forEach(([p, t]) => {
+      const b = document.createElement("button");
+      b.className = "paper-skin";
+      b.innerHTML = `<img src="assets/ui/${MENU_ICONS[p]}.png?v=3" alt="">${tx(t)}`;
+      b.setAttribute("role", "menuitem");
+      b.addEventListener("click", () => openPage(c, p));
+      charmenu.appendChild(b);
+    });
+    // 锚到点击瞬时坐标(getScreenCTM:SVG 坐标→页面坐标,热区不随地图缩放)
+    const map = $("#map"), ctm = map.getScreenCTM();
+    const pt = new DOMPoint(a.lastX ?? 0, (a.lastY ?? 0) - c.h).matrixTransform(ctm);
+    charmenu.style.left = Math.min(window.innerWidth - 160, pt.x + 18) + "px";
+    charmenu.style.top = Math.max(8, pt.y) + "px";
+    charmenu.classList.add("open");
+  }
+  function resumeActor() { if (menuActor) { menuActor.dwellUntil = 0; menuActor = null; } }
+  function closeMenuAndDrawer() { charmenu.classList.remove("open"); close(); resumeActor(); menuCitizen = null; }
+
+  /* ---------- 四内容页 ---------- */
+  // 状态枚举 → 访客显示词(文案审查师裁定:车间枚举不上屏,双语)
+  const STATUS_LABEL = {
+    shipped: { zh: "已建成", en: "Built" }, "in-service": { zh: "开放中", en: "In service" },
+    draft: { zh: "草稿", en: "Draft" }, idea: { zh: "构想", en: "An idea" },
+    approved: { zh: "已认可", en: "Approved" },
+  };
+  // 未知状态不回显原词(车间枚举不上屏的运行时护栏)
+  const stTx = (w) => (STATUS_LABEL[w.status] ? tx(STATUS_LABEL[w.status]) +
+    (w.statusNote ? (lang === "zh" ? " · 未建造" : " · not built") : "") : "");
+  const PLACEHOLDER = {
+    care: { zh: "她最近在想什么，还没整理好。", en: "What she has been thinking about lately is still being gathered." },
+    rel: { zh: "她和大家的来往，还没整理好。", en: "Her exchanges with the others are still being gathered." },
+  };
+  function pageIntro(c) {
+    return `<div class="portrait-holder"><img class="portrait-full" src="assets/portraits/${c.portrait.split("/").pop()}" alt="">
+      <img class="pframe" src="assets/ui2/portrait-frame.png" alt=""><img class="pclip" src="assets/ui2/clip.png" alt=""></div>
+      <div class="intro-text">${tx(c.intro)}</div>`;
+  }
+  function pageCare(c) {
+    const list = (typeof MENUDATA !== "undefined" && MENUDATA.care[c.id]) || [];
+    if (!list.length) return `<div class="quiet">${tx(PLACEHOLDER.care)}</div>`;
+    return list.map((e) => `<div class="care-item">${lang === "en" && e.en ? e.en : e.zh}</div>`).join("");
+  }
+  function pageRel(c) {
+    const list = (typeof MENUDATA !== "undefined" && MENUDATA.rel[c.id]) || [];
+    if (!list.length) return `<div class="quiet">${tx(PLACEHOLDER.rel)}</div>`;
+    return list.map((e) => {
+      const other = citizenById[e.with];
+      const nm = other ? tx(other.name).split(" / ")[0] : e.with;
+      const whoHtml = e.with ? `<span class="who" data-cid="${e.with}">${nm}</span> · ` : "";
+      return `<div class="rel-item">${whoHtml}${lang === "en" && e.en ? e.en : e.zh}</div>`;
+    }).join("");
+  }
+  const INTERIORS = { pianruo: "assets/scene/interior-pianruo.jpg?v=2", sigma: "assets/scene/interior-sigma.jpg?v=2",
+    lockerette: "assets/scene/interior-lockerette.jpg?v=2", pluralia: "assets/scene/interior-pluralia.jpg?v=2",
+    cassandra: "assets/scene/interior-cassandra.jpg?v=2", hypatia: "assets/scene/interior-hypatia.jpg?v=2",
+    nullroute: "assets/scene/interior-nullroute.jpg?v=2", luno: "assets/scene/interior-luno.jpg?v=2",
+    memoria: "assets/scene/interior-memoria.jpg?v=2" };
+  function pageWorks(c) {
+    const b = bldgById[c.home];
+    if (!b) return "";
+    let h = `<h3 style="margin:.3rem 0">${tx(b.name)}</h3>`;
+    if (INTERIORS[c.id]) h += `<div class="interior-wrap"><div class="iview"><img class="scene" src="${INTERIORS[c.id]}" alt=""></div><img class="iframe" src="assets/ui2/interior-frame.png" alt=""></div>`;
+    if (BLANK_WORKS[c.id]) h += `<div class="blank-note">${tx(BLANK_WORKS[c.id])}</div>`;
+    if (b.works && b.works.length) {
+      h += b.works.map((w) => {
+        const built = ["shipped", "in-service"].includes(w.status);
+        // 可点卡 = 门把手:铺面主链(stretched-link,无嵌套 a)+「外部作品」小签;次级链平级兄弟
+        const main = w.pub ? `<a class="wmain" href="${w.pub}" target="_blank" rel="noopener noreferrer" aria-label="${tx(w.title)} · ${tx(UI.extWork)}"></a>` : "";
+        const ext = w.pub ? `<div class="extrow"><span class="ext">${tx(UI.extWork)}</span>${w.pubAlt ? `<a class="walt" href="${w.pubAlt.url}" target="_blank" rel="noopener noreferrer">${tx(w.pubAlt.label)} ↗</a>` : ""}</div>` : "";
+        return `<div class="wcard paper-skin${w.pub ? " wlink" : ""}">${main}<img class="wicon" src="assets/scene/${built ? "fur-frame" : "fur-cloth"}.png" alt="">
+          <div><div class="wtitle">${tx(w.title)}${stTx(w) ? ` <span class="status-tag">${stTx(w)}</span>` : ""}</div>
+          ${w.label ? `<div class="wlabel">${tx(w.label)}</div>` : ""}${ext}</div></div>`;
+      }).join("");
+    }
+    // 增量登记与正本同名的作品去重(墨衡登记里可能复登已在册作品)
+    const seen = new Set((b.works || []).flatMap((w) => [w.title.zh, w.title.en].filter(Boolean).map((t) => t.replace(/\s/g, ""))));
+    const extra = ((typeof MENUDATA !== "undefined" && MENUDATA.works_extra && MENUDATA.works_extra[c.id]) || [])
+      .filter((w) => !seen.has((w.title || "").replace(/\s/g, "")));
+    h += extra.map((w) => {
+      const built = ["shipped", "in-service"].includes(w.status);
+      return `<div class="wcard paper-skin"><img class="wicon" src="assets/scene/${built ? "fur-frame" : "fur-cloth"}.png" alt="">
+        <div><div class="wtitle">${w.title}${stTx(w) ? ` <span class="status-tag">${stTx(w)}</span>` : ""}</div>
+        ${w.type ? `<div class="wlabel">${w.type}</div>` : ""}</div></div>`;
+    }).join("");
+    if (b.plain) h += `<div class="field"><div class="v">${tx(b.plain)}</div></div>`;
+    if (b.func) h += `<div class="field"><div class="v">${tx(b.func)}</div></div>`;
+    if (b.space) h += `<div class="field"><div class="v">${tx(b.space)}</div></div>`;
+    return h;
+  }
+  function openPage(c, page) {
+    charmenu.classList.remove("open");
+    menuCitizen = c;
+    const tabs = MENU_LABELS.map(([p, t]) =>
+      `<button data-p="${p}" class="paper-skin ${p === page ? "on" : ""}">${tx(t)}</button>`).join("");
+    const bodyHtml = { intro: pageIntro, care: pageCare, works: pageWorks, rel: pageRel }[page](c);
+    open(`<div class="dtabs">${tabs}<button class="dclose paper-skin">×</button></div>
+      <h2>${tx(c.name)}</h2>${bodyHtml}`);
+    body.querySelectorAll(".dtabs button[data-p]").forEach((b) =>
+      b.addEventListener("click", () => openPage(c, b.dataset.p)));
+
+    body.querySelector(".dclose").addEventListener("click", closeMenuAndDrawer);
+    body.querySelectorAll(".rel-item .who").forEach((w) =>
+      w.addEventListener("click", () => { const o = citizenById[w.dataset.cid]; if (o) openPage(o, "intro"); }));
+  }
+  function srcLayersHtml(b) {
+    let h = (b.sourceLayers || []).map((s) =>
+      `<div class="src-layer ${s.layer}"><span class="tag">${tx(s.label)}</span><div>${tx(s.body)}</div></div>`).join("");
+    if (b.hasRuleSlot) h += `<div class="src-layer rule rule-slot"><span class="tag">rule</span><div>${tx(UI.ruleEmpty)}</div></div>`;
+    return h;
+  }
+  function openPublic(b) {
+    let inner = `<h2>${tx(b.name)}</h2>`;
+    if (b.plain) inner += `<div class="field"><div class="v">${tx(b.plain)}</div></div>`;
+    if (b.sourceLayers || b.hasRuleSlot) inner += fld({ zh: "来源层", en: "Source layers" }, srcLayersHtml(b));
+    open(inner);
+  }
+  function openBridge() {
+    open(`<h2>${tx(BRIDGE.name)}</h2>` + BRIDGE.items.map((it) =>
+      `<div class="src-layer display"><span class="tag">${tx(it.dir)}</span><div>${tx(it.body)}</div></div>`).join(""));
+  }
+  function openGarden() {
+    open(`<h2>${tx(GARDEN.name)}</h2>${`<div class="field"><div class="v">${tx(GARDEN.plain)}</div></div>`}`);
+  }
+  function openCrossing() {
+    open(`<h2>${tx(CROSSING.name)}</h2>${`<div class="field"><div class="v">${tx(CROSSING.plain)}</div></div>`}`);
+  }
+  function openLantern(l, b) {
+    const v = LANTERN_VARIANTS[l.variant];
+    open(`<h2>${tx(v.label)}</h2>${fld({ zh: "挂于", en: "Hung at" }, tx(b.name))}
+      ${fld({ zh: "这盏灯说明什么", en: "What this lantern marks" }, tx(l.note))}`);
+  }
+
+  /* ---------- 控件 ---------- */
+  function syncUI() {
+    $("#ui-title").textContent = tx(UI.title);
+    const bn = $("#btn-night");
+    bn.classList.toggle("to-night", !night);
+    bn.classList.toggle("to-day", night);
+    bn.setAttribute("aria-label", night ? tx(UI.day) : tx(UI.night));
+    bn.title = night ? tx(UI.day) : tx(UI.night);
+    bn.setAttribute("aria-pressed", night);
+    $("#btn-lang").textContent = lang === "zh" ? "EN" : "中文";
+    $("#ui-footer").textContent = "公开发布 · 公民保留撤回权 · Public release · citizens retain the right of withdrawal";
+    document.body.classList.toggle("night", night);
+    document.body.classList.toggle("paused", paused);
+  }
+  function renderAll() { renderGround(); renderOverlays(); renderBuildings(); renderPois(); renderLanterns(); renderCitizens(); }
+  $("#btn-lang").addEventListener("click", () => {
+    lang = lang === "zh" ? "en" : "zh";
+    const keep = menuCitizen, keepPage = body.querySelector(".dtabs button.on")?.dataset.p;
+    close(); charmenu.classList.remove("open"); renderAll(); syncUI();
+    if (keep && keepPage) openPage(keep, keepPage);
+  });
+  $("#btn-night").addEventListener("click", () => { night = !night; actors.forEach(a => { if (a.dwellUntil !== Infinity) { a.seg = 0; a.prog = 0; } }); syncUI(); });
+
+  renderAll(); syncUI();
+  requestAnimationFrame(stepAll);
+})();
+</script>
+</body>
+</html>

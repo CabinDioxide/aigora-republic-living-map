@@ -1,0 +1,211 @@
+{
+ "tab-large": {
+  "size": [
+   541,
+   273
+  ],
+  "contentBox": [
+   11,
+   11,
+   531,
+   263
+  ],
+  "visualBox": [
+   9,
+   9,
+   533,
+   265
+  ],
+  "preCalMean": [
+   242.9,
+   228.4,
+   206.7
+  ]
+ },
+ "tab-small": {
+  "size": [
+   265,
+   250
+  ],
+  "contentBox": [
+   11,
+   11,
+   255,
+   240
+  ],
+  "visualBox": [
+   9,
+   9,
+   257,
+   242
+  ],
+  "preCalMean": [
+   240.2,
+   227.6,
+   208.5
+  ]
+ },
+ "tape": {
+  "size": [
+   230,
+   225
+  ],
+  "contentBox": [
+   11,
+   11,
+   220,
+   214
+  ],
+  "visualBox": [
+   9,
+   9,
+   222,
+   216
+  ],
+  "preCalMean": [
+   233.2,
+   222.9,
+   207.7
+  ]
+ },
+ "brush": {
+  "size": [
+   348,
+   71
+  ],
+  "contentBox": [
+   29,
+   15,
+   313,
+   58
+  ],
+  "visualBox": [
+   10,
+   9,
+   339,
+   61
+  ],
+  "preCalMean": null
+ },
+ "clip": {
+  "size": [
+   126,
+   221
+  ],
+  "contentBox": [
+   11,
+   11,
+   116,
+   211
+  ],
+  "visualBox": [
+   9,
+   9,
+   118,
+   213
+  ],
+  "preCalMean": [
+   242.5,
+   240.0,
+   236.5
+  ]
+ },
+ "card-frame": {
+  "size": [
+   878,
+   735
+  ],
+  "contentBox": [
+   11,
+   11,
+   868,
+   725
+  ],
+  "visualBox": [
+   9,
+   9,
+   870,
+   727
+  ],
+  "preCalMean": [
+   247.8,
+   239.9,
+   227.6
+  ],
+  "slice": {
+   "top": 74,
+   "right": 82,
+   "bottom": 87,
+   "left": 72
+  },
+  "centerSigma": 5.22
+ },
+ "portrait-frame": {
+  "size": [
+   1024,
+   1536
+  ],
+  "contentBox": [
+   54,
+   128,
+   978,
+   1394
+  ],
+  "visualBox": [
+   52,
+   126,
+   980,
+   1396
+  ],
+  "window": [
+   204,
+   299,
+   827,
+   1218
+  ],
+  "preCalMean": [
+   231.5,
+   226.4,
+   215.8
+  ]
+ },
+ "interior-frame": {
+  "size": [
+   1004,
+   720
+  ],
+  "window": [
+   145,
+   132,
+   861,
+   583
+  ],
+  "windowPct": {
+   "left": 14.42,
+   "top": 18.33,
+   "width": 71.34,
+   "height": 62.6
+  },
+  "aspect": 1.3944,
+  "preCalMean": [
+   235.8,
+   228.9,
+   216.0
+  ],
+  "scale": 0.75
+ },
+ "drawer-paper": {
+  "size": [
+   1254,
+   1254
+  ],
+  "format": "jpg",
+  "preCalMean": [
+   242.3,
+   225.9,
+   190.4
+  ],
+  "tileable": true,
+  "note": "\u539f\u4ef61254\u00d71254(\u5de5\u53551024,\u504f\u5dee\u767b\u8bb0);\u6821\u51c6#ece1c6"
+ }
+}
